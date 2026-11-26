@@ -35,6 +35,7 @@ test("dev connector handoffs require separate keys and bind to one browser", { t
     body: JSON.stringify(body),
   });
   const bearer = (key) => ({ Authorization: `Bearer ${key}` });
+  assert.deepEqual(await (await fetch(`${base}/health`)).json(), { ok: true });
   const shop = "sperks-devstore.myshopify.com";
   const lines = [{ variantId: "45980006613157", quantity: 1 }];
   assert.equal((await post("/connector/start", { shop, lines }, bearer(issuerKey))).status, 401);

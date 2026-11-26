@@ -7,10 +7,14 @@ import { createStudentPassVerifier } from "../app/lib/studentPass.server.js";
 const shop = "sperks-devstore.myshopify.com";
 const issuer = process.env.STUDYPERKS_PROBE_ISSUER || "http://localhost:8080";
 const origin = process.env.STUDYPERKS_PROBE_ORIGIN || "http://localhost:8787";
-const port = Number(process.env.STUDYPERKS_PROBE_PORT || 8787);
+const port = Number(process.env.STUDYPERKS_PROBE_PORT || process.env.PORT || 8787);
+const bindHost = process.env.STUDYPERKS_PROBE_HOST || "127.0.0.1";
 const publicUrl = new URL(origin);
 if (publicUrl.origin !== origin || (publicUrl.protocol !== "https:" && origin !== "http://localhost:8787")) {
   throw new Error("Use an HTTPS probe origin or the default localhost origin.");
+}
+if (bindHost !== "127.0.0.1" && (publicUrl.protocol !== "https:" || new URL(issuer).protocol !== "https:")) {
+  throw new Error("A remote probe requires HTTPS origins for checkout and sign-in.");
 }
 const secret = process.env.STUDYPERKS_SHOPIFY_FLOW_SECRET;
 const connectorKey = process.env.STUDYPERKS_PROBE_CONNECTOR_KEY;
@@ -161,6 +165,7 @@ createServer(async (req, res) => {
     const url = new URL(req.url, origin);
     const cookie = (req.headers.cookie || "").split(";").map((value) => value.trim());
     const browserOwns = (flow) => cookie.includes(`studyperks_probe=${flow.binding}`);
+    if (req.method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true });
     if (req.method === "GET" && url.pathname === "/checkout") {
       const handoff = handoffs.get(url.searchParams.get("handoff"));
       if (!handoff?.result || handoff.expiry <= Date.now() || !browserOwns(handoff)) return send(res, 404, {});
@@ -285,4 +290,4 @@ createServer(async (req, res) => {
     console.error("Dev checkout request failed", { path: req.url?.split("?")[0] });
     return send(res, 503, { error: "Couldn't verify right now, please try again." });
   }
-}).listen(port, "127.0.0.1", () => console.log(`StudyPerks dev checkout at ${origin}`));
+}).listen(port, bindHost, () => console.log(`StudyPerks dev checkout at ${origin}`));
