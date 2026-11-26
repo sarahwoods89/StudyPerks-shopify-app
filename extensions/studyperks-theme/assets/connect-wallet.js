@@ -246,6 +246,44 @@ document.addEventListener("DOMContentLoaded", () => {
   else clearState();
 
   btn.addEventListener("click", async () => {
+    if (shop === "sperks-devstore.myshopify.com"
+      && new URLSearchParams(window.location.search).get("studyperks_pass_test") === "1") {
+      let message = wrapper.querySelector("[data-pass-test-status]");
+      if (!message) {
+        message = document.createElement("p");
+        message.dataset.passTestStatus = "";
+        message.setAttribute("role", "status");
+        wrapper.append(message);
+      }
+      message.textContent = "";
+      btn.disabled = true;
+      try {
+        const root = window.Shopify?.routes?.root || "/";
+        const response = await fetch(`${root}cart.js`, { credentials: "same-origin", cache: "no-store" });
+        if (!response.ok) throw new Error("Could not read the cart");
+        const cart = await response.json();
+        if (!cart.items?.length) {
+          message.textContent = "Add a product to your cart before testing the student discount.";
+          return;
+        }
+        if (cart.items.length > 20 || Object.values(cart.attributes || {}).some(Boolean)
+          || cart.note || cart.discount_codes?.length || cart.cart_level_discount_applications?.length
+          || cart.items.some((item) => item.selling_plan_allocation
+            || item.line_level_discount_allocations?.length || Object.keys(item.properties || {}).length)) {
+          message.textContent = "Use a cart without discount codes or custom items for this test.";
+          return;
+        }
+        const lines = cart.items.map(({ variant_id, quantity }) => ({ variantId: String(variant_id), quantity }));
+        const launcher = new URL("http://localhost:8787/");
+        launcher.hash = new URLSearchParams({ cart: JSON.stringify(lines) }).toString();
+        window.location.assign(launcher);
+      } catch {
+        message.textContent = "Couldn't verify right now, please try again.";
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
     if (applied) {
       accountMenu?.classList.add("studyperks-account-menu--visible");
       positionFloating(accountMenu, 220);
