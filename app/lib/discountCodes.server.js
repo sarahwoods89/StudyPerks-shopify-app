@@ -286,3 +286,33 @@ export async function claimCode(shop, identityHash = null) {
   }
   return candidate.code;
 }
+
+// Runs inside the pass redemption transaction. The pilot uses the existing
+// dev-store pool and keeps Shopify API calls outside the transaction.
+export async function claimPooledPassCode(tx, shop, identityHash) {
+  const key = { shop_identityHash: { shop, identityHash } };
+  const claim = await tx.studentDiscountClaim.findUnique({ where: key });
+  if (claim?.activeCode) {
+    const existing = await tx.studentDiscountCode.findUnique({
+      where: { shop_code: { shop, code: claim.activeCode } },
+    });
+    if (existing && !existing.redeemedOrderId) return existing.code;
+  }
+
+  const candidate = await tx.studentDiscountCode.findFirst({
+    where: { shop, issuedAt: null, redeemedOrderId: null },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  if (!candidate) return null;
+  const claimed = await tx.studentDiscountCode.updateMany({
+    where: { id: candidate.id, issuedAt: null, redeemedOrderId: null },
+    data: { issuedAt: new Date() },
+  });
+  if (!claimed.count) return null;
+  await tx.studentDiscountClaim.upsert({
+    where: key,
+    update: { activeCode: candidate.code },
+    create: { shop, identityHash, activeCode: candidate.code },
+  });
+  return candidate.code;
+}

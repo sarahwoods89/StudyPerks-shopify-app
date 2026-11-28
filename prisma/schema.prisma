@@ -98,6 +98,21 @@ model RedemptionAuthorization {
   @@index([shop, consumedAt])
 }
 
+model StudentPassFlow {
+  id          String   @id
+  shop        String
+  origin      String
+  returnUrl   String
+  nonce       String
+  bindingHash String
+  expiresAt   DateTime
+  reference   String?  @unique
+  subject     String?
+  code        String?
+
+  @@index([shop, expiresAt])
+}
+
 model AffiliateTransaction {
   id             String   @id @default(cuid())
   shop           String

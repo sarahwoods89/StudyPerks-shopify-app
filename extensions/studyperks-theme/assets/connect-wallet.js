@@ -21,6 +21,8 @@ document.addEventListener("DOMContentLoaded", () => {
   let busy = false;
 
   const shop = wrapper?.dataset.shop;
+  const passStorageKey = "studyperks_pass_flow";
+  const passPilotUrl = wrapper.dataset.passPilotUrl;
   const defaultTooltipText = () => tooltip?.dataset.defaultText || "Student discount — click to claim";
 
   function positionFloating(element, width = 240) {
@@ -117,7 +119,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!response.ok) return null;
     return (await response.json()).code || null;
   }
-  async function applyDiscountToCart(code) {
+  async function applyDiscountToCart(code, confirmApplicability = false) {
     const cartRoot = window.Shopify?.routes?.root || "/";
     try {
       const response = await fetch(`${cartRoot}cart/update.js`, {
@@ -131,9 +133,68 @@ document.addEventListener("DOMContentLoaded", () => {
       });
       if (!response.ok) return false;
       const cart = await response.json();
+      if (confirmApplicability) {
+        return cart?.discount_codes?.some((entry) => entry.code === code && entry.applicable === true) === true;
+      }
       return Boolean(cart && typeof cart === "object" && !cart.status);
     } catch {
       return false;
+    }
+  }
+
+  async function requestStudentPass(operation, body) {
+    const api = new URL(passPilotUrl);
+    if (api.protocol !== "https:" || api.username || api.password) throw new Error("Invalid pilot URL");
+    return fetch(new URL(`/student-pass/${operation}`, api.origin), {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function runStudentPass(reference = null) {
+    if (busy) return;
+    busy = true;
+    btn.disabled = true;
+    let status = wrapper.querySelector("[data-pass-test-status]");
+    if (!status) {
+      status = document.createElement("p");
+      status.dataset.passTestStatus = "";
+      status.setAttribute("role", "status");
+      wrapper.append(status);
+    }
+    status.textContent = reference ? "Applying your student discount." : "Opening StudyPerks verification.";
+    try {
+      if (reference) {
+        const binding = sessionStorage.getItem(passStorageKey);
+        if (!binding) throw new Error("Missing browser binding");
+        const response = await requestStudentPass("resume", { reference, binding });
+        if (!response.ok) throw new Error("Could not redeem student pass");
+        const { code } = await response.json();
+        if (typeof code !== "string" || !/^SP-[A-Z0-9]+$/.test(code)) throw new Error("Invalid discount code");
+        sessionStorage.removeItem(passStorageKey);
+        if (!await applyDiscountToCart(code, true)) {
+          const returnTo = window.location.pathname + window.location.search;
+          window.location.assign(`/discount/${code}?redirect=${encodeURIComponent(returnTo)}`);
+          return;
+        }
+        setAppliedState(true);
+        status.textContent = "Student discount applied.";
+        return;
+      }
+
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const binding = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      sessionStorage.setItem(passStorageKey, binding);
+      const response = await requestStudentPass("start", { shop, binding, returnUrl: window.location.href });
+      if (!response.ok) throw new Error("Could not start student verification");
+      const { url } = await response.json();
+      window.location.assign(url);
+    } catch {
+      status.textContent = "StudyPerks verification could not finish. Start again from the badge.";
+    } finally {
+      busy = false;
+      btn.disabled = false;
     }
   }
   async function applyAuthorization(authorization) {
@@ -245,7 +306,21 @@ document.addEventListener("DOMContentLoaded", () => {
   if (applied) setAppliedState();
   else clearState();
 
+  if (passPilotUrl && shop === "sperks-devstore.myshopify.com") {
+    const current = new URL(window.location.href);
+    const reference = current.searchParams.get("studyperks_flow");
+    if (reference) {
+      current.searchParams.delete("studyperks_flow");
+      window.history.replaceState(window.history.state, "", current);
+      runStudentPass(reference);
+    }
+  }
+
   btn.addEventListener("click", async () => {
+    if (passPilotUrl && shop === "sperks-devstore.myshopify.com" && !applied) {
+      await runStudentPass();
+      return;
+    }
     if (shop === "sperks-devstore.myshopify.com"
       && new URLSearchParams(window.location.search).get("studyperks_pass_test") === "1") {
       let message = wrapper.querySelector("[data-pass-test-status]");
