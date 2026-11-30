@@ -1,6 +1,7 @@
 import db from "../db.server.js";
 import { fetchConfirmedOffer, offerFingerprint } from "./offerSnapshot.server.js";
 import { syncOfferToStudyPerks } from "./offerSync.server.js";
+import { syncStudentPassPercentage } from "./studentPassDiscountSettings.server.js";
 
 export async function enqueueOfferSync(shop, client = db, { force = false } = {}) {
   return client.offerSyncState.upsert({
@@ -25,6 +26,7 @@ export async function deliverOffer(shop) {
     const config = await db.discountConfig.findUnique({ where: { shop } });
     if (!config?.discountId) throw new Error("Merchant discount ID needs reconciliation");
     const offer = await fetchConfirmedOffer(config);
+    if (config.studentPassDiscountId) await syncStudentPassPercentage(config, offer);
     const fingerprint = offerFingerprint(offer);
     // Update local values only from a successful Shopify read, without
     // overwriting a concurrent merchant save or advertising unsupported scope.

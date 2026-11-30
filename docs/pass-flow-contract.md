@@ -2,6 +2,20 @@
 
 Status: Proposed for review. This contract and rollout plan require implementation in both apps. The live issuer remains read-only during planning.
 
+## Dev-store badge pilot
+
+The badge pilot is limited to `sperks-devstore.myshopify.com`. Apply the `StudentPassFlow` migrations to a dev app database, activate the `student-pass-discount` Function in the dev preview, and set the following on the dev app backend.
+
+- `SHOPIFY_APP_URL` is the dev app's HTTPS origin.
+- `STUDYPERKS_STOREFRONT_PASS_PILOT=true` enables the endpoints.
+- `STUDYPERKS_STOREFRONT_PASS_ISSUER` is the HTTPS origin of a separate test issuer.
+- `STUDYPERKS_STOREFRONT_PASS_SECRET` is the issuer back-channel key. Configure the same value as `STUDYPERKS_SHOPIFY_FLOW_SECRET` on the test issuer, and set its `STUDYPERKS_SHOPIFY_FLOW_API_URL` to the dev app's HTTPS origin.
+- `STUDYPERKS_STOREFRONT_PASS_CART_TOKEN` is the app-scoped development Storefront API credential. The backend uses it to write an app-owned metafield to the original cart after pass verification.
+
+In the dev storefront's badge block, set **Student pass pilot API URL** to the dev app's origin. For the hosted development theme preview, add `studyperks_badge_pilot=1` to the product URL if Shopify drops the block setting. Start at the badge, sign in in the branded popup, and verify that the original cart retains its contents and checkout shows an automatic StudyPerks discount. The badge pilot issues no redeemable coupon. The Function uses the app-owned metafield and can recalculate at checkout; the test uses a separate issuer from the connector pilot.
+
+For merchant rollout, set `STUDYPERKS_STOREFRONT_PASS_SHOPS` to the enabled canonical shop domains and store each shop's Storefront API credential in the server-only `STUDYPERKS_STOREFRONT_PASS_CART_TOKENS` JSON map. The original single-token setting is used only for the dev shop. Link each enabled shop's automatic discount to its existing `DiscountConfig` and set the owning app installation's boolean `studyperks.student_pass_enabled` metafield to surface the pass flow in the theme. Merchant Settings remains the source of the rate. The app copies supported active percentages through its existing discount sync.
+
 ## Issuer and challenge
 
 - The issuer is `https://www.studyperks.me`. The proposed audience is the installed shop's canonical `*.myshopify.com` domain. The actual storefront origin is validated separately, including registered custom domains.

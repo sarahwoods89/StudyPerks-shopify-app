@@ -567,3 +567,28 @@
     width: 100%;
   }
 }
+.studyperks-pass-verified {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.studyperks-pass-verified:empty {
+  display: none;
+}
+
+/* Keep the badge and its verified controls in the same layout before and after sign-in. */
+.studyperks-wrapper--pass-pilot .studyperks-inline-disconnect,
+.studyperks-wrapper--pass-pilot .studyperks-applied-message {
+  display: block;
+  visibility: hidden;
+}
+
+.studyperks-wrapper--pass-pilot.studyperks-wrapper--applied .studyperks-inline-disconnect,
+.studyperks-wrapper--pass-pilot.studyperks-wrapper--applied .studyperks-applied-message {
+  visibility: visible;
+}
+
+.studyperks-wrapper--pass-pilot .studyperks-badge:hover:not(:disabled) {
+  transform: none;
+}

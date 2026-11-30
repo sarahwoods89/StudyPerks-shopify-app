@@ -4,6 +4,7 @@ import { createStudentPassVerifier } from "./studentPass.server.js";
 export const STUDENT_PASS_DEV_SHOP = "sperks-devstore.myshopify.com";
 const opaqueValue = /^[A-Za-z0-9_-]{43}$/;
 const flowLifetime = 10 * 60 * 1000;
+const shopDomain = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/;
 let cachedIssuer;
 let verifyPass;
 
@@ -24,7 +25,19 @@ export function getStudentPassPilot() {
     verifyPass = createStudentPassVerifier(issuer);
     cachedIssuer = issuer;
   }
-  return { issuer, secret, verifyPass, apiOrigin: apiOrigin.origin };
+  const shops = (process.env.STUDYPERKS_STOREFRONT_PASS_SHOPS ?? STUDENT_PASS_DEV_SHOP)
+    .split(",").map((shop) => shop.trim()).filter((shop) => shopDomain.test(shop));
+  let tokens;
+  try { tokens = JSON.parse(process.env.STUDYPERKS_STOREFRONT_PASS_CART_TOKENS || "{}"); }
+  catch { return null; }
+  if (!tokens || typeof tokens !== "object" || Array.isArray(tokens)) return null;
+  const storefrontTokens = new Map(shops.flatMap((shop) => {
+    const token = tokens[shop] ?? (shop === STUDENT_PASS_DEV_SHOP
+      ? process.env.STUDYPERKS_STOREFRONT_PASS_CART_TOKEN : undefined);
+    return typeof token === "string" && token.trim() ? [[shop, token]] : [];
+  }));
+  if (!storefrontTokens.size) return null;
+  return { issuer, secret, storefrontTokens, verifyPass, apiOrigin: apiOrigin.origin };
 }
 
 export function isPassFlowValue(value) {

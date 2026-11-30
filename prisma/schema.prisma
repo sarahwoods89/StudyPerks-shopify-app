@@ -27,6 +27,7 @@ model DiscountConfig {
   // that broke once STUDYPERKS itself was removed as a code. Set on first
   // lookup, reused after.
   discountId          String?
+  studentPassDiscountId String?
   updatedAt           DateTime @updatedAt
 }
 
@@ -105,6 +106,8 @@ model StudentPassFlow {
   returnUrl   String
   nonce       String
   bindingHash String
+  cartHash    String?
+  popup       Boolean  @default(false)
   expiresAt   DateTime
   reference   String?  @unique
   subject     String?
