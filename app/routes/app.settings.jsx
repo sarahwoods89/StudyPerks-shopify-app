@@ -101,7 +101,7 @@ export const action = async ({ request }) => {
             userErrors { field message }
           }
         }`,
-        { variables: { id: existingId, discount: { title: name, customerGets } } }
+        { variables: { id: existingId, discount: { title: name, customerGets, usageLimit: 1 } } }
       );
       const updateData = await updateRes.json();
       const updateErrors = updateData?.data?.discountCodeBasicUpdate?.userErrors ?? [];
@@ -118,10 +118,8 @@ export const action = async ({ request }) => {
         // discountCodeBasicCreate requires a seed code, but this one is never
         // handed out to a real customer — actual redemptions use the unique
         // single-use SP-XXXXXXXXXX pool (discountCodes.server.js), issued
-        // only after server-side verification. usageLimit caps how many
-        // TOTAL redemptions this one seed code allows across every
-        // customer combined (Shopify-wide meaning, not "per email" or
-        // "per store") — set to 1 since nobody should ever redeem it at all.
+        // only after server-side verification. Shopify applies usageLimit
+        // separately to each redeem code, across all customers.
         code: randomCode(),
         startsAt: new Date().toISOString(),
         customerSelection: { all: true },

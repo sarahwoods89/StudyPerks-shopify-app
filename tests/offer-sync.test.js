@@ -201,10 +201,39 @@ async function queueHarness({ fail = false, duplicate = false, concurrent = fals
       if (concurrent) revision++;
       if (fail) throw new Error("test outage");
     } },
+    "./studentPassDiscountSettings.server.js": { syncStudentPassPercentage: async () => {} },
   });
   const result = await deliverOffer(shop);
   return { result, sent, completed, writes };
 }
+
+test("linked automatic discount mirrors the confirmed merchant rate and fails closed for unsupported offers", async () => {
+  const writes = [];
+  const { syncStudentPassPercentage } = await load("app/lib/studentPassDiscountSettings.server.js", {
+    "./tokenRefresh.server.js": { getValidAccessToken: async (targetShop) => {
+      assert.equal(targetShop, shop);
+      return "test";
+    } },
+  }, {
+    fetch: async (url, options) => {
+      assert.equal(new URL(url).hostname, shop);
+      const { variables } = JSON.parse(options.body);
+      const [metafield] = variables.metafields;
+      writes.push(metafield);
+      return Response.json({ data: { metafieldsSet: { metafields: [metafield], userErrors: [] } } });
+    },
+  });
+  const linked = { ...config, studentPassDiscountId: "gid://shopify/DiscountAutomaticNode/456" };
+  const offer = { active: true, discountType: "percentage", discountValue: 11, appliesTo: "all" };
+  await syncStudentPassPercentage(config, offer);
+  assert.equal(writes.length, 0);
+  await syncStudentPassPercentage(linked, offer);
+  await syncStudentPassPercentage(linked, { ...offer, discountValue: 10 });
+  await syncStudentPassPercentage(linked, { ...offer, appliesTo: "collections" });
+  await syncStudentPassPercentage(linked, { ...offer, active: false });
+  assert.deepEqual(writes.map(({ value }) => value), ["11", "10", "0", "0"]);
+  assert.ok(writes.every(({ ownerId, key }) => ownerId === linked.studentPassDiscountId && key === "student_pass_percentage"));
+});
 
 test("outage retains the durable job and schedules backoff", async () => {
   const { result, completed, writes } = await queueHarness({ fail: true });

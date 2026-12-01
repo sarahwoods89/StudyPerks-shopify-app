@@ -1,0 +1,10 @@
+query CartInput {
+  cart {
+    verification: metafield(key: "studyperks_verified_pilot") { value }
+    lines { id }
+  }
+  discount {
+    discountClasses
+    percentage: metafield(key: "student_pass_percentage") { value }
+  }
+}
