@@ -33,7 +33,7 @@ api_version = "2026-01"
 
 
 [access_scopes]
-scopes = "read_discounts,write_discounts,read_orders,read_products"
+scopes = "read_discounts,write_discounts,read_orders,read_products,unauthenticated_read_checkouts,unauthenticated_write_checkouts"
 
 [auth]
 redirect_urls = [
