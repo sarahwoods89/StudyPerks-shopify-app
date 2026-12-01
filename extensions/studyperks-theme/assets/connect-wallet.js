@@ -188,29 +188,27 @@ document.addEventListener("DOMContentLoaded", () => {
   async function refreshVerifiedCart() {
     const root = window.Shopify?.routes?.root || "/";
     const footer = document.querySelector("#main-cart-footer[data-id]");
-    const update = { updates: {} };
-    if (footer?.dataset.id) {
-      update.sections = [footer.dataset.id];
-      update.sections_url = window.location.pathname;
-    }
     try {
       // Saving the verification metafield alone does not run Shopify's discount Function.
       const response = await fetch(`${root}cart/update.js`, {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(update),
+        body: JSON.stringify({ updates: {} }),
       });
       if (!response.ok) return;
       const cart = await response.json();
-      const section = footer && cart.sections?.[footer.dataset.id];
-      if (section) {
-        const fresh = new DOMParser().parseFromString(section, "text/html").querySelector("#main-cart-footer .js-contents");
-        const current = footer.querySelector(".js-contents");
-        if (fresh && current) current.replaceChildren(...fresh.childNodes);
-      }
       if (typeof publish === "function" && typeof PUB_SUB_EVENTS !== "undefined" && PUB_SUB_EVENTS.cartUpdate) {
         await publish(PUB_SUB_EVENTS.cartUpdate, { source: "studyperks", cartData: cart });
+      }
+      if (footer?.dataset.id) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("section_id", footer.dataset.id);
+        const section = await fetch(url, { credentials: "same-origin", cache: "no-store" });
+        if (!section.ok) return;
+        const fresh = new DOMParser().parseFromString(await section.text(), "text/html").querySelector("#main-cart-footer .js-contents");
+        const current = footer.querySelector(".js-contents");
+        if (fresh && current) current.replaceChildren(...fresh.childNodes);
       }
     } catch {
       // The authorized cart can still recalculate at checkout.
@@ -475,6 +473,12 @@ document.addEventListener("DOMContentLoaded", () => {
   else clearState();
 
   if (usePassPilot) {
+    if (typeof subscribe === "function" && typeof PUB_SUB_EVENTS !== "undefined" && PUB_SUB_EVENTS.cartUpdate) {
+      subscribe(PUB_SUB_EVENTS.cartUpdate, () => {
+        const pending = JSON.parse(sessionStorage.getItem(passReferenceKey) || "null");
+        if (pending?.reference) return runStudentPass({ reference: pending.reference });
+      });
+    }
     const current = new URL(window.location.href);
     const reference = current.searchParams.get("studyperks_flow");
     if (reference) {
