@@ -578,13 +578,15 @@
 }
 
 /* Keep the badge and its verified controls in the same layout before and after sign-in. */
-.studyperks-wrapper--pass-pilot .studyperks-inline-disconnect,
+.studyperks-wrapper--pass-pilot .studyperks-inline-disconnect {
+  display: none;
+}
+
 .studyperks-wrapper--pass-pilot .studyperks-applied-message {
   display: block;
   visibility: hidden;
 }
 
-.studyperks-wrapper--pass-pilot.studyperks-wrapper--applied .studyperks-inline-disconnect,
 .studyperks-wrapper--pass-pilot.studyperks-wrapper--applied .studyperks-applied-message {
   visibility: visible;
 }
