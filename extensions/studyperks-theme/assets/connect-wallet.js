@@ -183,6 +183,13 @@ document.addEventListener("DOMContentLoaded", () => {
     return response.json();
   }
 
+  function refreshVerifiedCart() {
+    // Themes such as Dawn re-render the cart when another component publishes an update.
+    if (typeof publish === "function" && typeof PUB_SUB_EVENTS !== "undefined" && PUB_SUB_EVENTS.cartUpdate) {
+      Promise.resolve().then(() => publish(PUB_SUB_EVENTS.cartUpdate, { source: "studyperks" })).catch(() => {});
+    }
+  }
+
   async function passCartFingerprint(token) {
     if (!token) return null;
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
@@ -270,6 +277,7 @@ document.addEventListener("DOMContentLoaded", () => {
         sessionStorage.removeItem(passReferenceKey);
         clearTimeout(passCartTimer);
         showPassVerified(status);
+        refreshVerifiedCart();
         return;
       }
 
@@ -283,8 +291,9 @@ document.addEventListener("DOMContentLoaded", () => {
         popup: Boolean(passPopup), returnUrl: window.location.href,
       });
       if (!response.ok) throw new Error("Could not start student verification");
-      const { url } = await response.json();
+      const { url, expiresAt } = await response.json();
       if (passPopup) {
+        const popup = passPopup;
         const verification = new URL(url);
         passPrefill = {
           email,
@@ -292,6 +301,15 @@ document.addEventListener("DOMContentLoaded", () => {
           flowId: verification.searchParams.get("flowId"),
         };
         passPopup.location.replace(verification.href);
+        const remaining = Date.parse(expiresAt) - Date.now();
+        if (remaining > 0) setTimeout(() => {
+          if (passPopup !== popup) return;
+          passPopup = null;
+          passPrefill = null;
+          if (!popup.closed) popup.close();
+          status.textContent = "Verification expired. Click the StudyPerks badge to start again.";
+          status.hidden = false;
+        }, remaining);
       }
       else window.location.assign(url);
       hideEmailPrompt();
