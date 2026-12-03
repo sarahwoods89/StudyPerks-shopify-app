@@ -1,7 +1,9 @@
 document.addEventListener("DOMContentLoaded", () => {
+  const activePassRedemptions = new Set();
   document.querySelectorAll(".studyperks-wrapper").forEach((wrapper) => {
   const btn = wrapper.querySelector("#studyperks-wallet-connect");
-  if (!btn) return;
+  if (!btn || wrapper.dataset.studyperksInitialized === "true") return;
+  wrapper.dataset.studyperksInitialized = "true";
   const initialBadgeLabel = btn.getAttribute("aria-label");
   const tooltip = wrapper.querySelector("#studyperks-tooltip");
   const emailPrompt = wrapper.querySelector("#studyperks-email-prompt");
@@ -178,6 +180,20 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  function announcePassState(verified) {
+    window.dispatchEvent(new CustomEvent("studyperks:pass-state", { detail: { shop, verified } }));
+  }
+
+  function clearPassVerified() {
+    clearTimeout(passCartTimer);
+    passVerified = false;
+    btn.classList.remove("studyperks-badge--applied");
+    wrapper.classList.remove("studyperks-wrapper--applied");
+    accountMenu?.classList.remove("studyperks-account-menu--visible");
+    if (initialBadgeLabel) btn.setAttribute("aria-label", initialBadgeLabel);
+    else btn.removeAttribute("aria-label");
+  }
+
   async function readPassCart() {
     const root = window.Shopify?.routes?.root || "/";
     const response = await fetch(`${root}cart.js`, { credentials: "same-origin", cache: "no-store" });
@@ -238,18 +254,12 @@ document.addEventListener("DOMContentLoaded", () => {
       sessionStorage.removeItem(passReceiptKey);
       sessionStorage.removeItem(passStorageKey);
       sessionStorage.removeItem(passReferenceKey);
-      clearTimeout(passCartTimer);
-      passVerified = false;
       const status = wrapper.querySelector("[data-pass-test-status]");
       if (status) {
         status.textContent = "";
         status.hidden = true;
       }
-      btn.classList.remove("studyperks-badge--applied");
-      wrapper.classList.remove("studyperks-wrapper--applied");
-      accountMenu?.classList.remove("studyperks-account-menu--visible");
-      if (initialBadgeLabel) btn.setAttribute("aria-label", initialBadgeLabel);
-      else btn.removeAttribute("aria-label");
+      announcePassState(false);
     } catch {
       showEmailPrompt("StudyPerks could not disconnect. Please try again.");
     } finally {
@@ -257,22 +267,39 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  async function runStudentPass({ reference = null } = {}) {
-    if (busy) return;
+  async function runStudentPass({ reference = null, sameTab = false } = {}) {
+    if (busy || (reference && activePassRedemptions.has(reference))) return;
+    if (reference) activePassRedemptions.add(reference);
     busy = true;
     btn.disabled = true;
-    if (!reference && !/Instagram|FBAN|FBAV|FB_IAB|TikTok|BytedanceWebview/i.test(navigator.userAgent)) {
+    if (!reference && !sameTab && !/Instagram|FBAN|FBAV|FB_IAB|TikTok|BytedanceWebview/i.test(navigator.userAgent)) {
+      if (passPopup && !passPopup.closed) {
+        passPopup.focus();
+        busy = false;
+        btn.disabled = false;
+        return;
+      }
       passPopup = window.open("about:blank", "_blank", "popup=yes,width=410,height=540");
     }
     let status = wrapper.querySelector("[data-pass-test-status]");
     if (!status) {
       status = document.createElement("p");
       status.dataset.passTestStatus = "";
+      status.className = "studyperks-pass-status";
       status.setAttribute("role", "status");
       status.hidden = true;
       wrapper.append(status);
     }
     try {
+      if (!reference && !sameTab && !passPopup) {
+        const continueButton = document.createElement("button");
+        continueButton.type = "button";
+        continueButton.textContent = "Continue in this tab";
+        continueButton.addEventListener("click", () => runStudentPass({ sameTab: true }));
+        status.replaceChildren(continueButton);
+        status.hidden = false;
+        return;
+      }
       const { token: cartToken, item_count: itemCount } = await readPassCart();
       if (reference) {
         const binding = sessionStorage.getItem(passStorageKey);
@@ -285,7 +312,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         if (!cartToken || !itemCount) {
           sessionStorage.setItem(passReferenceKey, JSON.stringify({ reference, expiresAt }));
-          showPassVerified(status);
+          announcePassState(true);
           clearTimeout(passCartTimer);
           passCartTimer = setTimeout(() => runStudentPass({ reference }), 2000);
           return;
@@ -300,7 +327,7 @@ document.addEventListener("DOMContentLoaded", () => {
         sessionStorage.removeItem(passStorageKey);
         sessionStorage.removeItem(passReferenceKey);
         clearTimeout(passCartTimer);
-        showPassVerified(status);
+        announcePassState(true);
         await refreshVerifiedCart();
         return;
       }
@@ -342,10 +369,12 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       } else {
         sessionStorage.removeItem(passReferenceKey);
+        announcePassState(false);
       }
       status.textContent = "StudyPerks verification could not finish. Start again from the badge.";
       status.hidden = false;
     } finally {
+      if (reference) activePassRedemptions.delete(reference);
       busy = false;
       btn.disabled = false;
     }
@@ -473,6 +502,11 @@ document.addEventListener("DOMContentLoaded", () => {
   else clearState();
 
   if (usePassPilot) {
+    window.addEventListener("studyperks:pass-state", (event) => {
+      if (event.detail?.shop !== shop) return;
+      if (event.detail.verified) showPassVerified(wrapper.querySelector("[data-pass-test-status]"));
+      else clearPassVerified();
+    });
     if (typeof subscribe === "function" && typeof PUB_SUB_EVENTS !== "undefined" && PUB_SUB_EVENTS.cartUpdate) {
       subscribe(PUB_SUB_EVENTS.cartUpdate, () => {
         const pending = JSON.parse(sessionStorage.getItem(passReferenceKey) || "null");
