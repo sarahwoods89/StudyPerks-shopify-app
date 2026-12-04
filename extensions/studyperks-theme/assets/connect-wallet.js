@@ -90,7 +90,7 @@ document.addEventListener("DOMContentLoaded", () => {
       emailMessage.textContent = message;
       emailMessage.classList.add("studyperks-email-prompt__message--visible");
     }
-    if (!usePassPilot) verifyLink?.classList.add("studyperks-email-prompt__link--visible");
+    verifyLink?.classList.add("studyperks-email-prompt__link--visible");
     positionFloating(emailPrompt, 300);
     emailInput?.focus({ preventScroll: true });
   }
@@ -563,7 +563,7 @@ document.addEventListener("DOMContentLoaded", () => {
         positionFloating(accountMenu, 220);
         return;
       }
-      showEmailPrompt();
+      showEmailPrompt("Enter your student email to receive your student discount.");
       return;
     }
     if (shop === "sperks-devstore.myshopify.com"

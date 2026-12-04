@@ -47,7 +47,8 @@ async function issuerAction(operation, body, pilot) {
   };
   if (operation === "resolve") {
     return reply({
-      ...context, mode: "redirect", audience: flow.shop, nonce: flow.nonce, expiresAt: flow.expiresAt,
+      ...context, storefrontOrigin: flow.origin, mode: "redirect", audience: flow.shop,
+      nonce: flow.nonce, expiresAt: flow.expiresAt,
     });
   }
 
