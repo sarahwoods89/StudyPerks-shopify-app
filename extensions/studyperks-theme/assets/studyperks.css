@@ -598,3 +598,11 @@
 .studyperks-wrapper--pass-pilot .studyperks-badge:hover:not(:disabled) {
   transform: none;
 }
+
+.studyperks-wrapper--product-start {
+  align-items: flex-start;
+}
+
+.studyperks-wrapper--product-start .studyperks-applied-message {
+  text-align: start;
+}

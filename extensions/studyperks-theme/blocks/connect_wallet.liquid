@@ -6,7 +6,7 @@
   {% when 'cream_blue' %}{% assign logo_asset = 'studyperks-logo-cream-black.png' %}
   {% when 'lime_blue' %}{% assign logo_asset = 'studyperks-logo-black-lime.png' %}
 {% endcase %}
-<div class="studyperks-wrapper" data-shop="{{ shop.permanent_domain }}"{% if shop.permanent_domain == 'sperks-devstore.myshopify.com' and block.settings.pass_pilot_url != blank %} data-pass-pilot-url="{{ block.settings.pass_pilot_url | escape }}"{% elsif app.metafields.studyperks.student_pass_enabled.value == true %} data-pass-pilot-url="https://app.studyperks.me"{% endif %} style="padding-top: {{ block.settings.padding_top }}px; padding-bottom: {{ block.settings.padding_bottom }}px;">
+<div class="studyperks-wrapper{% if request.page_type == 'product' and shop.permanent_domain == 'the-woo-5021.myshopify.com' and block.settings.compact_style == false %} studyperks-wrapper--product-start{% endif %}" data-shop="{{ shop.permanent_domain }}"{% if shop.permanent_domain == 'sperks-devstore.myshopify.com' and block.settings.pass_pilot_url != blank %} data-pass-pilot-url="{{ block.settings.pass_pilot_url | escape }}"{% elsif app.metafields.studyperks.student_pass_enabled.value == true %} data-pass-pilot-url="https://app.studyperks.me"{% endif %} style="padding-top: {{ block.settings.padding_top }}px; padding-bottom: {{ block.settings.padding_bottom }}px;">
   {% if block.settings.title_text != blank %}
     <p class="studyperks-badge__title"{% if block.settings.title_background != blank %} style="background-color: {{ block.settings.title_background }};"{% endif %}>{{ block.settings.title_text }}</p>
   {% endif %}
