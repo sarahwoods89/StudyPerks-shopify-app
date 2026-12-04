@@ -40,7 +40,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (accountStatus) accountStatus.hidden = true;
   }
   let passPopup;
-  let passEmailHandoff;
   let passCartTimer;
   let passVerified = false;
   const defaultTooltipText = () => tooltip?.dataset.defaultText || "Student discount — click to claim";
@@ -268,7 +267,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  async function runStudentPass({ reference = null, sameTab = false, email = "" } = {}) {
+  async function runStudentPass({ reference = null, sameTab = false } = {}) {
     if (busy || (reference && activePassRedemptions.has(reference))) return;
     if (reference) activePassRedemptions.add(reference);
     busy = true;
@@ -346,19 +345,11 @@ document.addEventListener("DOMContentLoaded", () => {
       const { url, expiresAt } = await response.json();
       if (passPopup) {
         const popup = passPopup;
-        const issuerUrl = new URL(url);
-        passEmailHandoff = {
-          email,
-          origin: issuerUrl.origin,
-          flowId: issuerUrl.searchParams.get("flowId"),
-        };
-        issuerUrl.searchParams.set("storefrontOrigin", window.location.origin);
-        passPopup.location.replace(issuerUrl.href);
+        passPopup.location.replace(url);
         const remaining = Date.parse(expiresAt) - Date.now();
         if (remaining > 0) setTimeout(() => {
           if (passPopup !== popup) return;
           passPopup = null;
-          passEmailHandoff = null;
           if (!popup.closed) popup.close();
           status.textContent = "Verification expired. Click the StudyPerks badge to start again.";
           status.hidden = false;
@@ -370,7 +361,6 @@ document.addEventListener("DOMContentLoaded", () => {
       status.hidden = true;
     } catch {
       if (!reference) {
-        passEmailHandoff = null;
         if (passPopup) {
           try {
             passPopup.document.title = "StudyPerks";
@@ -448,19 +438,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   window.addEventListener("message", (event) => {
-    if (usePassPilot && passPopup && event.source === passPopup
-      && passEmailHandoff?.flowId && event.origin === passEmailHandoff.origin
-      && event.data?.type === "studyperks_student_signin_ready"
-      && event.data.flowId === passEmailHandoff.flowId) {
-      const { email, origin, flowId } = passEmailHandoff;
-      passEmailHandoff = null;
-      if (email) passPopup.postMessage({ type: "studyperks_student_signin_email", flowId, email }, origin);
-      return;
-    }
     if (passPilotUrl && passPopup && event.source === passPopup
       && event.origin === new URL(passPilotUrl).origin && event.data?.type === "studyperks_student_verified") {
       passPopup = null;
-      passEmailHandoff = null;
       const { reference } = event.data;
       if (typeof reference === "string" && /^[A-Za-z0-9_-]{43}$/.test(reference)) runStudentPass({ reference });
       return;
@@ -484,11 +464,6 @@ document.addEventListener("DOMContentLoaded", () => {
   function submitEmailPrompt() {
     const email = emailInput?.value.trim() || "";
     if (!usePassPilot) return openStudyPerks(email);
-    if (!email || !emailInput.checkValidity()) {
-      showEmailPrompt("Enter your email address.");
-      return;
-    }
-    return runStudentPass({ email });
   }
 
   emailSubmit?.addEventListener("click", submitEmailPrompt);
@@ -563,7 +538,7 @@ document.addEventListener("DOMContentLoaded", () => {
         positionFloating(accountMenu, 220);
         return;
       }
-      showEmailPrompt("Enter your student email to receive your student discount.");
+      await runStudentPass();
       return;
     }
     if (shop === "sperks-devstore.myshopify.com"
