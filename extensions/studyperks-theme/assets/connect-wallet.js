@@ -201,11 +201,11 @@ document.addEventListener("DOMContentLoaded", () => {
     return response.json();
   }
 
-  async function refreshVerifiedCart() {
+  async function refreshPassCart() {
     const root = window.Shopify?.routes?.root || "/";
     const footer = document.querySelector("#main-cart-footer[data-id]");
     try {
-      // Saving the verification metafield alone does not run Shopify's discount Function.
+      // Changing the verification metafield alone does not run Shopify's discount Function.
       const response = await fetch(`${root}cart/update.js`, {
         method: "POST",
         credentials: "same-origin",
@@ -227,7 +227,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (fresh && current) current.replaceChildren(...fresh.childNodes);
       }
     } catch {
-      // The authorized cart can still recalculate at checkout.
+      // Shopify can still recalculate the cart at checkout.
     }
   }
 
@@ -240,6 +240,7 @@ document.addEventListener("DOMContentLoaded", () => {
   async function disconnectPass() {
     if (busy) return;
     busy = true;
+    let cartChanged = false;
     try {
       const receipt = JSON.parse(sessionStorage.getItem(passReceiptKey) || "null");
       if (receipt) {
@@ -249,6 +250,7 @@ document.addEventListener("DOMContentLoaded", () => {
             reference: receipt.reference, binding: receipt.binding, cartToken,
           });
           if (!response.ok) throw new Error("Could not disconnect");
+          cartChanged = true;
         }
       }
       sessionStorage.removeItem(passReceiptKey);
@@ -260,6 +262,7 @@ document.addEventListener("DOMContentLoaded", () => {
         status.hidden = true;
       }
       announcePassState(false);
+      if (cartChanged) await refreshPassCart();
     } catch {
       showEmailPrompt("StudyPerks could not disconnect. Please try again.");
     } finally {
@@ -328,7 +331,7 @@ document.addEventListener("DOMContentLoaded", () => {
         sessionStorage.removeItem(passReferenceKey);
         clearTimeout(passCartTimer);
         announcePassState(true);
-        await refreshVerifiedCart();
+        await refreshPassCart();
         return;
       }
 
