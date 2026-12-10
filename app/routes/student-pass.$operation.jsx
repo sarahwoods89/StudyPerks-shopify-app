@@ -1,6 +1,7 @@
 import { json } from "@remix-run/node";
 import db from "../db.server.js";
 import { authorizeStudentCart, getOrderCartHash, getStorefrontCartId, removeStudentCartAuthorization } from "../lib/studentPassCart.server.js";
+import { getAppStorefrontToken } from "../lib/appStorefrontToken.server.js";
 import {
   getStudentPassPilot, isPassFlowValue, isPassIssuerRequest, makePassFlow,
   newPassFlowValue, passFlowDigest, STUDENT_PASS_DEV_SHOP, validatePassReturnUrl,
@@ -71,7 +72,9 @@ async function resume(body, origin, pilot) {
   const { shop, code } = await db.studentPassFlow.findUnique({
     where: { reference: body.reference }, select: { shop: true, code: true },
   }) ?? {};
-  const storefrontToken = pilot.storefrontTokens.get(shop);
+  // Cart metafields must be written with the app's own token (see appStorefrontToken.server.js).
+  const storefrontToken = pilot.storefrontTokens.has(shop)
+    ? await getAppStorefrontToken(shop) ?? pilot.storefrontTokens.get(shop) : null;
   if (!storefrontToken) return expired();
   const cartHash = passFlowDigest(cartId);
   // Reserve the first cart when the shopper verified before adding a product.
@@ -94,7 +97,9 @@ async function disconnect(body, origin, pilot) {
   const { shop } = await db.studentPassFlow.findUnique({
     where: { reference: body.reference }, select: { shop: true },
   }) ?? {};
-  const storefrontToken = pilot.storefrontTokens.get(shop);
+  // Cart metafields must be written with the app's own token (see appStorefrontToken.server.js).
+  const storefrontToken = pilot.storefrontTokens.has(shop)
+    ? await getAppStorefrontToken(shop) ?? pilot.storefrontTokens.get(shop) : null;
   if (!storefrontToken) return expired();
   const matched = await db.studentPassFlow.updateMany({
     where: {

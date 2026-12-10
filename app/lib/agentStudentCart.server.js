@@ -4,6 +4,7 @@ import { getStudentPassPilot, isPassIssuerRequest, newPassFlowValue, passFlowDig
 import { authorizeStudentCart, getOrderCartHash, removeStudentCartAuthorization, storefrontCartRequest } from "./studentPassCart.server.js";
 import { verifyRedemptionAuthorization } from "./redemptionAuthorization.server.js";
 import { WOO_SHOP } from "./wooLivePassAnalytics.server.js";
+import { getAppStorefrontToken } from "./appStorefrontToken.server.js";
 
 const lifetimeMs = 15 * 60 * 1000;
 const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
@@ -160,7 +161,9 @@ export async function createAgentStudentCart(request) {
     await db.agentStudentCart.update({ where: { id }, data: {
       orderCartHash, privateCart: encryptCart(cartId, options.key),
     } });
-    if (!await authorizeStudentCart({ shop, cartId, storefrontToken: options.storefrontToken, purchaseReference })) {
+    const appToken = await getAppStorefrontToken(shop) ?? options.storefrontToken;
+    if (!appToken) throw new Error("App storefront token unavailable");
+    if (!await authorizeStudentCart({ shop, cartId, storefrontToken: appToken, purchaseReference })) {
       throw new Error("Cart verification failed");
     }
     const { cart } = await readCart(shop, options.storefrontToken, cartId) ?? {};
@@ -214,7 +217,7 @@ export function startAgentCartExpiryWorker() {
           const cartId = decryptCart(row.privateCart, options.key);
           const data = await readCart(row.shop, options.storefrontToken, cartId);
           const removed = data && (data.cart === null || await removeStudentCartAuthorization({
-            shop: row.shop, cartId, storefrontToken: options.storefrontToken,
+            shop: row.shop, cartId, storefrontToken: await getAppStorefrontToken(row.shop) ?? options.storefrontToken,
           }));
           if (removed) await db.agentStudentCart.update({
             where: { id: row.id }, data: { revokedAt: new Date(), privateCart: null },
