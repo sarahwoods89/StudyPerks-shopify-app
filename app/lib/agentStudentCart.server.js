@@ -144,18 +144,25 @@ export async function createAgentStudentCart(request) {
     // Build the cart as the StudyPerks app itself, like a storefront cart the badge verifies.
     // The configured (Headless) token is only a fallback if the app's token cannot create carts.
     const ownToken = await getAppStorefrontToken(shop);
-    const createQuery = `mutation AgentCartCreate($lines: [CartLineInput!]!) {
-      cartCreate(input: { lines: $lines }) {
+    // Shopify works out automatic discounts when the cart is created or its lines change, not when
+    // a metafield is added later. So the app's "verified" metafield goes in at creation.
+    const verifiedFields = [{ key: "studyperks_verified_pilot", type: "single_line_text_field", value: "verified" }];
+    if (/^SP-REF-[A-Za-z0-9_-]{43}$/.test(purchaseReference)) {
+      verifiedFields.push({ key: "studyperks_purchase_reference", type: "single_line_text_field", value: purchaseReference });
+    }
+    const createQuery = `mutation AgentCartCreate($lines: [CartLineInput!]!, $metafields: [CartInputMetafieldInput!]) {
+      cartCreate(input: { lines: $lines, metafields: $metafields }) {
         cart { id }
         userErrors { code field }
         warnings { code }
       }
     }`;
     let cartToken = ownToken ?? options.storefrontToken;
-    let data = await storefrontCartRequest(shop, cartToken, createQuery, { lines });
+    let data = await storefrontCartRequest(shop, cartToken, createQuery,
+      { lines, metafields: ownToken ? verifiedFields : [] });
     if (!data?.cartCreate?.cart?.id && ownToken && options.storefrontToken !== ownToken) {
       cartToken = options.storefrontToken;
-      data = await storefrontCartRequest(shop, cartToken, createQuery, { lines });
+      data = await storefrontCartRequest(shop, cartToken, createQuery, { lines, metafields: [] });
     }
     if (!data?.cartCreate || !data.cartCreate.cart?.id && !data.cartCreate.userErrors.length) {
       throw new Error("Missing created cart");
