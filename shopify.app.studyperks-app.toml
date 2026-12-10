@@ -28,6 +28,10 @@ api_version = "2026-01"
   uri = "/webhooks/orders/updated"
 
   [[webhooks.subscriptions]]
+  topics = [ "orders/cancelled", "refunds/create", "order_transactions/create" ]
+  uri = "/webhooks/commission"
+
+  [[webhooks.subscriptions]]
   compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
   uri = "/webhooks/compliance"
 

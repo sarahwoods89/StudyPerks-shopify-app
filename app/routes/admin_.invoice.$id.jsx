@@ -101,8 +101,8 @@ export default function InvoiceView() {
                 <tr key={o.id}>
                   <td style={s.td}>{o.orderId}</td>
                   <td style={s.td}>{fmtDate(o.createdAt)}</td>
-                  <td style={s.td}>£{o.orderTotal.toFixed(2)}</td>
-                  <td style={s.td}>£{(o.orderTotal * 0.05).toFixed(2)}</td>
+                  <td style={s.td}>{o.currencyCode ?? "GBP"} {(o.commissionBase ?? o.orderTotal).toFixed(2)}</td>
+                  <td style={s.td}>{o.currencyCode ?? "GBP"} {(o.commissionDue ?? o.orderTotal * 0.05).toFixed(2)}</td>
                 </tr>
               ))}
             </tbody>

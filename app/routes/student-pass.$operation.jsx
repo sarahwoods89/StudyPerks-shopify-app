@@ -1,11 +1,12 @@
 import { json } from "@remix-run/node";
 import db from "../db.server.js";
-import { authorizeStudentCart, getStorefrontCartId, removeStudentCartAuthorization } from "../lib/studentPassCart.server.js";
+import { authorizeStudentCart, getOrderCartHash, getStorefrontCartId, removeStudentCartAuthorization } from "../lib/studentPassCart.server.js";
 import {
   getStudentPassPilot, isPassFlowValue, isPassIssuerRequest, makePassFlow,
   newPassFlowValue, passFlowDigest, STUDENT_PASS_DEV_SHOP, validatePassReturnUrl,
 } from "../lib/studentPassFlow.server.js";
 import { getAllowedStorefrontOrigins } from "../lib/storefrontOrigins.server.js";
+import { WOO_SHOP } from "../lib/wooLivePassAnalytics.server.js";
 
 const headers = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" };
 const reply = (body, status = 200) => json(body, { status, headers });
@@ -55,9 +56,10 @@ async function issuerAction(operation, body, pilot) {
   const verified = await pilot.verifyPass(body.pass, { shop: flow.shop, nonce: flow.nonce });
   if (!verified) return reply({ error: "Student pass could not be verified." }, 403);
   const reference = newPassFlowValue();
+  const purchaseReference = flow.shop === WOO_SHOP ? `SP-REF-${newPassFlowValue()}` : null;
   const updated = await db.studentPassFlow.updateMany({
     where: { id: flow.id, reference: null, expiresAt: { gt: new Date() } },
-    data: { reference, subject: verified.subject },
+    data: { reference, subject: verified.subject, code: purchaseReference },
   });
   return updated.count ? reply({ ...context, flowReference: reference }) : expired();
 }
@@ -66,8 +68,8 @@ async function resume(body, origin, pilot) {
   if (!isPassFlowValue(body?.reference) || !isPassFlowValue(body.binding)) return expired();
   const cartId = getStorefrontCartId(body.cartToken);
   if (!cartId) return expired();
-  const { shop } = await db.studentPassFlow.findUnique({
-    where: { reference: body.reference }, select: { shop: true },
+  const { shop, code } = await db.studentPassFlow.findUnique({
+    where: { reference: body.reference }, select: { shop: true, code: true },
   }) ?? {};
   const storefrontToken = pilot.storefrontTokens.get(shop);
   if (!storefrontToken) return expired();
@@ -79,10 +81,10 @@ async function resume(body, origin, pilot) {
       reference: body.reference, shop, origin, bindingHash: passFlowDigest(body.binding),
       subject: { not: null }, OR: [{ cartHash: null }, { cartHash }], expiresAt: { gt: new Date() },
     },
-    data: { cartHash },
+    data: { cartHash, orderCartHash: code ? getOrderCartHash(body.cartToken) : null },
   });
   if (!matched.count) return expired();
-  if (!await authorizeStudentCart({ shop, cartId, storefrontToken })) return unavailable();
+  if (!await authorizeStudentCart({ shop, cartId, storefrontToken, purchaseReference: code })) return unavailable();
   return reply({ authorized: true });
 }
 

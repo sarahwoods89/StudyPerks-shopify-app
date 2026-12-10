@@ -19,11 +19,11 @@ model DiscountConfig {
   discountName        String
   discountType        String
   discountValue       Float
-  // Which collections the discount is scoped to when scope isn't "all" —
+  // Which collections the discount is scoped to when scope isn't "all" â€”
   // e.g. everything except a merchant's "Sale" collection. Empty = all products.
   discountCollections String[] @default([])
   // Cached Shopify discount ID (gid://shopify/DiscountCodeNode/...) so we
-  // never have to rediscover it by searching for a specific code string —
+  // never have to rediscover it by searching for a specific code string â€”
   // that broke once STUDYPERKS itself was removed as a code. Set on first
   // lookup, reused after.
   discountId          String?
@@ -33,7 +33,7 @@ model DiscountConfig {
 
 // A pool of unique, single-use discount codes per shop, generated in batches
 // on the shop's StudyPerks discount. Replaces handing out one shared,
-// guessable code to every customer — see 2026-08-03 security fix.
+// guessable code to every customer â€” see 2026-08-03 security fix.
 model StudentDiscountCode {
   id              String    @id @default(cuid())
   shop            String
@@ -107,6 +107,7 @@ model StudentPassFlow {
   nonce       String
   bindingHash String
   cartHash    String?
+  orderCartHash String?
   popup       Boolean  @default(false)
   expiresAt   DateTime
   reference   String?  @unique
@@ -114,6 +115,47 @@ model StudentPassFlow {
   code        String?
 
   @@index([shop, expiresAt])
+  @@index([shop, orderCartHash])
+}
+
+model AgentStudentCart {
+  id              String   @id
+  shop            String
+  requestId       String
+  requestHash     String
+  status          String
+  identityHash    String
+  purchaseReference String @unique
+  billingTest     Boolean  @default(false)
+  orderCartHash   String?
+  privateCart     String?
+  quote           Json?
+  expiresAt       DateTime
+  approvedAt      DateTime?
+  revokedAt       DateTime?
+  createdAt       DateTime @default(now())
+
+  @@unique([shop, requestId])
+  @@unique([shop, orderCartHash])
+  @@index([revokedAt, expiresAt])
+}
+
+model CommissionOrder {
+  shop           String
+  orderId        String
+  mechanism      String
+  source         String?
+  reference      String?
+  cartAttribution String?
+  currencyCode   String
+  baseMinor      BigInt
+  commissionMinor BigInt
+  status         String
+  observedAt     DateTime
+  shopifyUpdatedAt DateTime
+
+  @@id([shop, orderId])
+  @@unique([shop, cartAttribution])
 }
 
 model AffiliateTransaction {
@@ -129,6 +171,9 @@ model AffiliateTransaction {
   // Set when this order is included on a generated invoice, so the next
   // invoice for this shop only picks up orders not yet billed.
   invoiceId      String?
+  commissionBase Float?
+  commissionDue  Float?
+  billingExcluded Boolean @default(false)
 
   @@unique([shop, orderId])
   @@index([identityHash, currencyCode])
@@ -152,7 +197,7 @@ model Session {
   id                  String    @id
   shop                String
   // Cached display name from the Shopify Admin API (e.g. "Lerelle Beauty")
-  // — the shop's .myshopify.com domain often doesn't match its storefront
+  // â€” the shop's .myshopify.com domain often doesn't match its storefront
   // name/brand at all, so this saves manually looking each one up.
   shopName            String?
   createdAt           DateTime  @default(now())

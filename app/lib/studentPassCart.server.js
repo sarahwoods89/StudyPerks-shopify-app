@@ -1,12 +1,21 @@
+import { createHash } from "node:crypto";
+
 const cartTokenFormat = /^[A-Za-z0-9_=-]{8,256}\?key=[A-Za-z0-9_-]{8,128}$/;
 const metafieldKey = "studyperks_verified_pilot";
+const purchaseReferenceKey = "studyperks_purchase_reference";
 
 export function getStorefrontCartId(token) {
   if (typeof token !== "string" || !cartTokenFormat.test(token)) return null;
   return `gid://shopify/Cart/${token}`;
 }
 
-async function storefrontMutation(shop, storefrontToken, query, variables) {
+export function getOrderCartHash(token) {
+  const cartToken = typeof token === "string" && token.split("?key=")[0];
+  if (!cartToken || !/^[A-Za-z0-9_=-]{8,256}$/.test(cartToken)) return null;
+  return createHash("sha256").update(cartToken).digest("hex");
+}
+
+export async function storefrontCartRequest(shop, storefrontToken, query, variables) {
   const response = await fetch(`https://${shop}/api/2026-07/graphql.json`, {
     method: "POST",
     headers: {
@@ -21,29 +30,39 @@ async function storefrontMutation(shop, storefrontToken, query, variables) {
   return response.ok && !result.errors?.length ? result.data : null;
 }
 
-export async function authorizeStudentCart({ shop, cartId, storefrontToken }) {
-  const data = await storefrontMutation(shop, storefrontToken,
+export async function authorizeStudentCart({ shop, cartId, storefrontToken, purchaseReference }) {
+  const values = { [metafieldKey]: "verified" };
+  if (/^SP-REF-[A-Za-z0-9_-]{43}$/.test(purchaseReference ?? "")) {
+    values[purchaseReferenceKey] = purchaseReference;
+  }
+  const fields = Object.entries(values).map(([key, value]) => ({
+    ownerId: cartId, key, type: "single_line_text_field", value,
+  }));
+  const data = await storefrontCartRequest(shop, storefrontToken,
       `mutation ApproveStudentCart($fields: [CartMetafieldsSetInput!]!) {
         cartMetafieldsSet(metafields: $fields) {
           metafields { namespace key value }
           userErrors { code }
         }
       }`,
-      { fields: [{
-        ownerId: cartId, key: metafieldKey, type: "single_line_text_field", value: "verified",
-      }] });
+      { fields });
   const updated = data?.cartMetafieldsSet;
   return !updated?.userErrors?.length
-    && updated?.metafields?.some((field) => (
-      /^app--\d+$/.test(field.namespace) && field.key === metafieldKey && field.value === "verified"
-    )) === true;
+    && fields.every(({ key, value }) => updated?.metafields?.some((field) => (
+      /^app--\d+$/.test(field.namespace) && field.key === key && field.value === value
+    )) === true);
 }
 
 export async function removeStudentCartAuthorization({ shop, cartId, storefrontToken }) {
-  const data = await storefrontMutation(shop, storefrontToken,
-    `mutation ClearStudentCart($input: CartMetafieldDeleteInput!) {
+  const inputs = {
+    input: { ownerId: cartId, key: metafieldKey },
+    reference: { ownerId: cartId, key: purchaseReferenceKey },
+  };
+  const data = await storefrontCartRequest(shop, storefrontToken,
+    `mutation ClearStudentCart($input: CartMetafieldDeleteInput!, $reference: CartMetafieldDeleteInput!) {
       cartMetafieldDelete(input: $input) { deletedId userErrors { code } }
-    }`, { input: { ownerId: cartId, key: metafieldKey } });
+      reference: cartMetafieldDelete(input: $reference) { userErrors { code } }
+    }`, inputs);
   const removed = data?.cartMetafieldDelete;
-  return Boolean(removed && removed.userErrors.length === 0);
+  return removed?.userErrors?.length === 0 && data?.reference?.userErrors?.length === 0;
 }

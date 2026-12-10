@@ -6,12 +6,14 @@ export const action = async ({ request }) => {
 
   // Delete all data associated with this shop
   await Promise.all([
+    db.agentStudentCart.deleteMany({ where: { shop } }),
+    db.commissionOrder.deleteMany({ where: { shop } }),
     db.affiliateTransaction.deleteMany({ where: { shop } }),
     db.discountConfig.deleteMany({ where: { shop } }),
     db.session.deleteMany({ where: { shop } }),
   ]);
 
-  console.log(`shop/redact received — deleted all data for ${shop}`);
+  console.log(`shop/redact received â€” deleted all data for ${shop}`);
 
   return new Response();
 };

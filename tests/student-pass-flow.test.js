@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getStorefrontCartId } from "../app/lib/studentPassCart.server.js";
+import { authorizeStudentCart, getOrderCartHash, getStorefrontCartId, removeStudentCartAuthorization } from "../app/lib/studentPassCart.server.js";
 import { cartLinesDiscountsGenerateRun } from "../extensions/student-pass-discount/src/cart_lines_discounts_generate_run.js";
 import {
   getStudentPassPilot, isPassFlowValue, isPassIssuerRequest, makePassFlow,
@@ -71,6 +71,8 @@ test("return URL is bound to the registered storefront and a fresh challenge sto
 test("cart IDs retain the secret token and reject paths and extra parameters", () => {
   const token = "Z2NwLXVzLXdlc3Qx?key=abcdefghijkl";
   assert.equal(getStorefrontCartId(token), `gid://shopify/Cart/${token}`);
+  assert.equal(getOrderCartHash(token), getOrderCartHash(token.split("?")[0]));
+  assert.notEqual(getOrderCartHash(token), getOrderCartHash("another-cart"));
   for (const invalid of ["Z2NwLXVzLXdlc3Qx", token + "&shop=test", "/" + token, null]) {
     assert.equal(getStorefrontCartId(invalid), null);
   }
@@ -79,7 +81,11 @@ test("cart IDs retain the secret token and reject paths and extra parameters", (
 test("only the verified app-owned cart input qualifies for the automatic discount", () => {
   const order = { discountClasses: ["ORDER"], percentage: { value: "10" } };
   const lines = [{ id: "line" }];
+  const purchaseReference = `SP-REF-${newPassFlowValue()}`;
   assert.deepEqual(cartLinesDiscountsGenerateRun({ cart: { lines }, discount: order }), { operations: [] });
+  assert.deepEqual(cartLinesDiscountsGenerateRun({
+    cart: { lines, verification: { value: purchaseReference } }, discount: order,
+  }), { operations: [] });
   const cart = { lines, verification: { value: "verified" } };
   assert.deepEqual(cartLinesDiscountsGenerateRun({ cart, discount: { discountClasses: ["PRODUCT"] } }), { operations: [] });
   const result = cartLinesDiscountsGenerateRun({ cart, discount: order });
@@ -93,4 +99,36 @@ test("only the verified app-owned cart input qualifies for the automatic discoun
     const discount = { ...order, percentage: { value: rate } };
     assert.deepEqual(cartLinesDiscountsGenerateRun({ cart, discount }), { operations: [] });
   }
+});
+
+test("the private reference is written with verification and cleared on disconnect", async (t) => {
+  const cartId = "gid://shopify/Cart/cart-token?key=cart-secret";
+  const purchaseReference = `SP-REF-${newPassFlowValue()}`;
+  const cart = { shop: STUDENT_PASS_DEV_SHOP, cartId, storefrontToken: "test-token" };
+  let includeReference = true;
+  t.mock.method(globalThis, "fetch", async (_url, { body }) => {
+    const { variables } = JSON.parse(body);
+    if (variables.fields) {
+      assert.deepEqual(variables.fields.map(({ key, value }) => [key, value]), [
+        ["studyperks_verified_pilot", "verified"],
+        ["studyperks_purchase_reference", purchaseReference],
+      ]);
+      assert.ok(variables.fields.every(({ ownerId }) => ownerId === cartId));
+      const fields = includeReference ? variables.fields : variables.fields.slice(0, 1);
+      return Response.json({ data: { cartMetafieldsSet: {
+        metafields: fields.map((field) => ({ ...field, namespace: "app--123" })), userErrors: [],
+      } } });
+    }
+    assert.deepEqual(variables, {
+      input: { ownerId: cartId, key: "studyperks_verified_pilot" },
+      reference: { ownerId: cartId, key: "studyperks_purchase_reference" },
+    });
+    return Response.json({ data: {
+      cartMetafieldDelete: { userErrors: [] }, reference: { userErrors: [] },
+    } });
+  });
+  assert.equal(await authorizeStudentCart({ ...cart, purchaseReference }), true);
+  includeReference = false;
+  assert.equal(await authorizeStudentCart({ ...cart, purchaseReference }), false);
+  assert.equal(await removeStudentCartAuthorization(cart), true);
 });

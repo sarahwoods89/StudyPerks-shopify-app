@@ -4,6 +4,8 @@ import db from "../db.server";
 import { getSession } from "../lib/adminSession.server";
 
 const COMMISSION_RATE = 0.05;
+const commissionBase = (order) => order.commissionBase ?? order.orderTotal;
+const commissionDue = (order) => order.commissionDue ?? order.orderTotal * COMMISSION_RATE;
 
 export const loader = async ({ request, params }) => {
   const session = await getSession(request.headers.get("Cookie"));
@@ -18,11 +20,11 @@ export const loader = async ({ request, params }) => {
 
   const totalOrders = transactions.length;
   const totalRevenue = transactions.reduce((sum, t) => sum + t.orderTotal, 0);
-  const totalCommission = totalRevenue * COMMISSION_RATE;
+  const totalCommission = transactions.filter((order) => !order.billingExcluded)
+    .reduce((sum, order) => sum + commissionDue(order), 0);
 
-  const uninvoiced = transactions.filter((t) => !t.invoiceId);
-  const uninvoicedRevenue = uninvoiced.reduce((sum, t) => sum + t.orderTotal, 0);
-  const uninvoicedCommission = uninvoicedRevenue * COMMISSION_RATE;
+  const uninvoiced = transactions.filter((order) => !order.invoiceId && !order.billingExcluded);
+  const uninvoicedCommission = uninvoiced.reduce((sum, order) => sum + commissionDue(order), 0);
 
   return json({
     shop,
@@ -42,21 +44,24 @@ export const action = async ({ request, params }) => {
 
   const shop = params.shop;
 
-  const uninvoiced = await db.affiliateTransaction.findMany({
-    where: { shop, invoiceId: null },
+  const invoice = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${shop}), 715423)`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(715424)`;
+    const uninvoiced = await tx.affiliateTransaction.findMany({
+    where: { shop, invoiceId: null, billingExcluded: false },
     orderBy: { createdAt: "asc" },
   });
 
   if (uninvoiced.length === 0) {
-    return json({ error: "No new orders to invoice for this merchant." });
+    return null;
   }
 
-  const revenueTotal = uninvoiced.reduce((sum, t) => sum + t.orderTotal, 0);
-  const commissionTotal = revenueTotal * COMMISSION_RATE;
-  const invoiceCount = await db.invoice.count();
+  const revenueTotal = uninvoiced.reduce((sum, order) => sum + commissionBase(order), 0);
+  const commissionTotal = uninvoiced.reduce((sum, order) => sum + commissionDue(order), 0);
+  const invoiceCount = await tx.invoice.count();
   const invoiceNumber = `SP-${String(invoiceCount + 1).padStart(4, "0")}`;
 
-  const invoice = await db.invoice.create({
+  const created = await tx.invoice.create({
     data: {
       invoiceNumber,
       shop,
@@ -68,11 +73,14 @@ export const action = async ({ request, params }) => {
     },
   });
 
-  await db.affiliateTransaction.updateMany({
+  await tx.affiliateTransaction.updateMany({
     where: { id: { in: uninvoiced.map((t) => t.id) } },
-    data: { invoiceId: invoice.id },
+    data: { invoiceId: created.id },
+  });
+    return created;
   });
 
+  if (!invoice) return json({ error: "No new orders to invoice for this merchant." });
   return redirect(`/admin/invoice/${invoice.id}`);
 };
 
@@ -216,13 +224,13 @@ export default function MerchantDetail() {
                   <td style={s.td}>{t.orderId}</td>
                   <td style={s.td}>£{t.orderTotal.toFixed(2)}</td>
                   <td style={s.td}>
-                    <span style={s.badge}>£{(t.orderTotal * COMMISSION_RATE).toFixed(2)}</span>
+                    <span style={s.badge}>{t.currencyCode ?? "GBP"} {commissionDue(t).toFixed(2)}</span>
                   </td>
                   <td style={s.td}>{new Date(t.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</td>
                   <td style={s.td}>
                     {t.invoiceId
                       ? <span style={s.invoicedBadge}>Invoiced</span>
-                      : <span style={s.badge}>Pending</span>}
+                      : <span style={s.badge}>{t.billingExcluded ? "Excluded from invoicing" : "Pending"}</span>}
                   </td>
                 </tr>
               ))}

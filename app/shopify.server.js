@@ -7,8 +7,10 @@ import {
 import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
 import prisma from "./db.server";
 import { startOfferSyncWorker } from "./lib/offerQueue.server";
+import { startAgentCartExpiryWorker } from "./lib/agentStudentCart.server.js";
 
 startOfferSyncWorker();
+startAgentCartExpiryWorker();
 
 const shopify = shopifyApp({
   apiKey: process.env.SHOPIFY_API_KEY,
