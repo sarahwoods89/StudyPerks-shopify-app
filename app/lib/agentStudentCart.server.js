@@ -170,7 +170,8 @@ export async function createAgentStudentCart(request) {
       where: { id }, data: { status: "ready", approvedAt: new Date(), quote },
     });
     return existingReply(ready, requestHash, options.origin);
-  } catch {
+  } catch (error) {
+    console.error("Agent student cart failed:", String(error?.message ?? error).slice(0, 300));
     await db.agentStudentCart.update({ where: { id }, data: { status: "failed" } });
     return failed();
   }

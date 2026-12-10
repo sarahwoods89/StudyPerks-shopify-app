@@ -27,6 +27,11 @@ export async function storefrontCartRequest(shop, storefrontToken, query, variab
     body: JSON.stringify({ query, variables }),
   });
   const result = await response.json();
+  if (!response.ok || result.errors?.length) {
+    // Shopify's own error text only (no token, no cart ID), so failures can be diagnosed.
+    console.error(`Storefront request failed for ${shop}: HTTP ${response.status}`,
+      (result.errors ?? []).map((e) => `${e.extensions?.code ?? ""} ${e.message ?? ""}`.trim()).join("; ").slice(0, 500));
+  }
   return response.ok && !result.errors?.length ? result.data : null;
 }
 
