@@ -141,13 +141,22 @@ export async function createAgentStudentCart(request) {
   }
 
   try {
-    const data = await storefrontCartRequest(shop, options.storefrontToken, `mutation AgentCartCreate($lines: [CartLineInput!]!) {
+    // Build the cart as the StudyPerks app itself, like a storefront cart the badge verifies.
+    // The configured (Headless) token is only a fallback if the app's token cannot create carts.
+    const ownToken = await getAppStorefrontToken(shop);
+    const createQuery = `mutation AgentCartCreate($lines: [CartLineInput!]!) {
       cartCreate(input: { lines: $lines }) {
         cart { id }
         userErrors { code field }
         warnings { code }
       }
-    }`, { lines });
+    }`;
+    let cartToken = ownToken ?? options.storefrontToken;
+    let data = await storefrontCartRequest(shop, cartToken, createQuery, { lines });
+    if (!data?.cartCreate?.cart?.id && ownToken && options.storefrontToken !== ownToken) {
+      cartToken = options.storefrontToken;
+      data = await storefrontCartRequest(shop, cartToken, createQuery, { lines });
+    }
     if (!data?.cartCreate || !data.cartCreate.cart?.id && !data.cartCreate.userErrors.length) {
       throw new Error("Missing created cart");
     }
@@ -161,7 +170,6 @@ export async function createAgentStudentCart(request) {
     await db.agentStudentCart.update({ where: { id }, data: {
       orderCartHash, privateCart: encryptCart(cartId, options.key),
     } });
-    const ownToken = await getAppStorefrontToken(shop);
     const appToken = ownToken ?? options.storefrontToken;
     if (!appToken) throw new Error("App storefront token unavailable");
     if (!await authorizeStudentCart({ shop, cartId, storefrontToken: appToken, purchaseReference })) {
@@ -170,7 +178,7 @@ export async function createAgentStudentCart(request) {
     let cart, quote, actual;
     for (let attempt = 0; attempt < 3 && !quote; attempt += 1) {
       if (attempt) await new Promise((resolve) => setTimeout(resolve, 1000));
-      ({ cart } = await readCart(shop, options.storefrontToken, cartId) ?? {});
+      ({ cart } = await readCart(shop, cartToken, cartId) ?? {});
       actual = cart?.lines.nodes.map(({ merchandise, quantity }) => ({ merchandiseId: merchandise.id, quantity }))
         .sort((a, b) => a.merchandiseId.localeCompare(b.merchandiseId));
       quote = getAgentCartQuote(cart);
@@ -179,6 +187,7 @@ export async function createAgentStudentCart(request) {
       // Diagnostics only: discount shape and line match, no IDs or tokens.
       console.error("Agent cart quote check:", JSON.stringify({
         tokenSource: ownToken ? "app" : "configured",
+        cartBuiltWith: cartToken === ownToken ? "app" : "configured",
         cartRead: Boolean(cart),
         linesMatch: JSON.stringify(actual) === JSON.stringify(lines),
         discountCodes: cart?.discountCodes?.length ?? null,
