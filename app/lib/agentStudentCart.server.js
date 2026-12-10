@@ -161,16 +161,31 @@ export async function createAgentStudentCart(request) {
     await db.agentStudentCart.update({ where: { id }, data: {
       orderCartHash, privateCart: encryptCart(cartId, options.key),
     } });
-    const appToken = await getAppStorefrontToken(shop) ?? options.storefrontToken;
+    const ownToken = await getAppStorefrontToken(shop);
+    const appToken = ownToken ?? options.storefrontToken;
     if (!appToken) throw new Error("App storefront token unavailable");
     if (!await authorizeStudentCart({ shop, cartId, storefrontToken: appToken, purchaseReference })) {
       throw new Error("Cart verification failed");
     }
-    const { cart } = await readCart(shop, options.storefrontToken, cartId) ?? {};
-    const actual = cart?.lines.nodes.map(({ merchandise, quantity }) => ({ merchandiseId: merchandise.id, quantity }))
-      .sort((a, b) => a.merchandiseId.localeCompare(b.merchandiseId));
-    const quote = getAgentCartQuote(cart);
-    if (!quote || JSON.stringify(actual) !== JSON.stringify(lines)) throw new Error("Cart or discount changed");
+    let cart, quote, actual;
+    for (let attempt = 0; attempt < 3 && !quote; attempt += 1) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 1000));
+      ({ cart } = await readCart(shop, options.storefrontToken, cartId) ?? {});
+      actual = cart?.lines.nodes.map(({ merchandise, quantity }) => ({ merchandiseId: merchandise.id, quantity }))
+        .sort((a, b) => a.merchandiseId.localeCompare(b.merchandiseId));
+      quote = getAgentCartQuote(cart);
+    }
+    if (!quote || JSON.stringify(actual) !== JSON.stringify(lines)) {
+      // Diagnostics only: discount shape and line match, no IDs or tokens.
+      console.error("Agent cart quote check:", JSON.stringify({
+        tokenSource: ownToken ? "app" : "configured",
+        cartRead: Boolean(cart),
+        linesMatch: JSON.stringify(actual) === JSON.stringify(lines),
+        discountCodes: cart?.discountCodes?.length ?? null,
+        allocations: (cart?.discountAllocations ?? []).map((a) => ({ type: a.__typename, title: a.title ?? null, amount: a.discountedAmount?.amount ?? null })),
+      }));
+      throw new Error("Cart or discount changed");
+    }
     const ready = await db.agentStudentCart.update({
       where: { id }, data: { status: "ready", approvedAt: new Date(), quote },
     });
