@@ -120,7 +120,10 @@ export async function createAgentStudentCart(request) {
   const verified = await verifyRedemptionAuthorization({ shop, authorization });
   if (!verified || !/^[a-f0-9]{64}$/.test(verified.identityHash ?? "")) return reply({ error: "invalid_authorization" }, 401);
   const billingTest = shop === WOO_SHOP;
-  if (billingTest && verified.identityHash !== process.env.STUDYPERKS_WOO_PILOT_IDENTITY_HASH) {
+  // STUDYPERKS_WOO_PILOT_IDENTITY_HASH: one student's identity hash limits the Woo to that student;
+  // "*" opens it to every verified student; unset keeps it closed.
+  const wooPilot = process.env.STUDYPERKS_WOO_PILOT_IDENTITY_HASH;
+  if (billingTest && wooPilot !== "*" && verified.identityHash !== wooPilot) {
     return reply({ error: "shop_unavailable" }, 403);
   }
 
